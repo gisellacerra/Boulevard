@@ -5523,7 +5523,8 @@ else if(active==='resultados'){view.innerHTML=resultados12Render();resultados12A
  else if(active==='clasificacion-final'){
  view.innerHTML=ncAsistenteClasificacionFinal();
  $('#nc-final-competencia')?.addEventListener('change',e=>{ncFinalCompetencia=e.target.value;render()});
- $('#nc-final-actualizar').onclick=()=>resultados12Leer(true);
+ $('#nc-final-actualizar').onclick=()=>{cfCache.delete(cfKey());render();resultados12Leer(true)};
+ cfActivar();
 }
  else if(active==='cruces'){
  view.innerHTML=panel('Cruces y finales · C01','<div id="c01Editor"></div>');
@@ -5655,6 +5656,44 @@ function ncAsistentePuestosFinales(partidos,cantidad){
 }
 
 let ncFinalCompetencia='';
+const cfCache=new Map(),cfPending=new Set(),cfOpciones=new Map();
+function cfConfig(){return cfOpciones.get(cfKey())||{modo:"combinada",criterio:"coef"};}
+function cfCalcularZonas(filas,lista,config){
+ const grupos=zonasConfirmadasFixture().filter(g=>claveCompetencia(g.cat,g.genero)===ncFinalCompetencia);
+ const zonas=new Set(grupos.map(g=>ncP13Normalizar(g.zona)));
+ const stats=new Map(lista.map(n=>[n,{nombre:n,PJ:0,PTS:0,PG:0,DS:0,DP:0,pend:0}]));
+ for(const p of filas){
+  if(p.c01Id||ncP13EsCruce(p,zonas))continue;
+  const l=stats.get(p.local),v=stats.get(p.visitante);if(!l||!v)continue;
+  const r=resultados12Existente(p);let sl=Number(r?.sets?.[0]),sv=Number(r?.sets?.[1]);
+  const wo=r?.wo===true, ganador=String(r?.ganador||'').trim();
+  const sets=[r?.set1,r?.set2,...(sl+sv===3?[r?.tiebreak]:[])];
+  if(r?.estado!=='CONFIRMADO'||(wo?![p.local,p.visitante].includes(ganador):!(((sl===2&&[0,1].includes(sv))||(sv===2&&[0,1].includes(sl)))&&sets.every(a=>Array.isArray(a)&&a.length===2&&a.every(x=>x!==''&&x!=null&&Number.isFinite(Number(x))))))){l.pend++;v.pend++;continue;}
+  l.PJ++;v.PJ++;
+  if(wo){const w=ganador===p.local?l:v;w.PG++;w.PTS+=3;continue;}
+  const w=sl>sv?l:v,z=sl>sv?v:l;w.PG++;w.PTS+=3;z.PTS+=Math.min(sl,sv)?2:1;
+  l.DS+=sl-sv;v.DS+=sv-sl;for(const a of sets){l.DP+=Number(a[0])-Number(a[1]);v.DP+=Number(a[1])-Number(a[0]);}
+ }
+ const cmp=(a,b)=>{const x=config.criterio==='coef'?a.PJ:1,y=config.criterio==='coef'?b.PJ:1;return b.PTS*x-a.PTS*y||b.PG*x-a.PG*y||b.DS*x-a.DS*y||b.DP*x-a.DP*y;};
+ return {stats,cmp,zonas:grupos.length};
+}
+
+function cfKey(){return JSON.stringify([settings.anio,settings.edicion,ncFinalCompetencia]);}
+function cfPayload(){const [categoria,genero]=ncFinalCompetencia.split('|');return {anio:settings.anio,edicion:settings.edicion,categoria,genero};}
+function cfActivar(){
+ const key=cfKey(),p=cfPayload();if(!p.categoria||!window.google?.script?.run)return;
+ if(!cfCache.has(key)&&!cfPending.has(key)){
+ cfPending.add(key);google.script.run.withSuccessHandler(r=>{cfPending.delete(key);cfCache.set(key,r);if(r.config&&!cfOpciones.has(key))cfOpciones.set(key,r.config);if(active==='clasificacion-final'&&cfKey()===key)render()}).withFailureHandler(e=>{cfPending.delete(key);cfCache.set(key,{error:String(e.message||e)});if(active==='clasificacion-final'&&cfKey()===key)render()}).adminCFConsultar(p);
+ }
+ const r=cfCache.get(key);if(!r||r.error)return;
+ for(const id of ["cf-modo","cf-criterio"]){const el=$("#"+id);if(el)el.onchange=()=>{cfOpciones.set(key,{...cfConfig(),[id==="cf-modo"?"modo":"criterio"]:el.value});r.edicion=true;r.borrador=null;render()};}
+ const edit=$('#cf-editar');if(edit)edit.onclick=()=>{r.edicion=true;r.borrador=[...r.vista];render()};
+ const restore=$('#cf-restaurar');if(restore)restore.onclick=()=>{r.edicion=true;r.borrador=[...r.calculo];render()};
+ const cancel=$('#cf-cancelar');if(cancel)cancel.onclick=()=>{r.edicion=false;render()};
+ document.querySelectorAll('[data-cf-puesto]').forEach(el=>el.onchange=()=>{const i=Number(el.dataset.cfPuesto),v=el.value,j=r.borrador.indexOf(v);if(v&&j>=0&&j!==i)r.borrador[j]=r.borrador[i];r.borrador[i]=v;render()});
+ const save=$('#cf-guardar');if(save)save.onclick=()=>{if(!confirm('¿Confirmar esta clasificación oficial?'))return;save.disabled=true;google.script.run.withSuccessHandler(n=>{cfCache.set(key,n);if(active==='clasificacion-final'&&cfKey()===key)render()}).withFailureHandler(e=>{save.disabled=false;alert(String(e.message||e))}).adminCFGuardar({...p,revision:r.revision,puestos:r.borrador,config:cfConfig()})};
+}
+
 function ncAsistenteClasificacionFinal(){
  const oficiales=resultados12Partidos();
  const clave=p=>claveCompetencia('+'+String(p.categoria).replace(/^\+/,''),p.genero);
@@ -5662,7 +5701,7 @@ function ncAsistenteClasificacionFinal(){
  if(!competencias.includes(ncFinalCompetencia))ncFinalCompetencia=competencias[0]||'';
  const inscritos=teams.filter(t=>clave(t)===ncFinalCompetencia&&t.activo!==false);
  const filas=oficiales.filter(p=>clave(p)===ncFinalCompetencia);
- const nombres=new Set([...inscritos.map(t=>t.nombre),...filas.flatMap(p=>[p.local,p.visitante])].filter(Boolean));
+ const nombres=new Set(filas.flatMap(p=>[p.local,p.visitante]).filter(Boolean));
  const partidos=filas.map(p=>{
   const titulo=String(p.titulo||p.tituloCruce||'').trim();
   let instancia=String(p.c01Instancia||p.instancia||'').trim().toUpperCase();
@@ -5674,11 +5713,29 @@ function ncAsistenteClasificacionFinal(){
   else if(!instancia&&p.c01Id&&/^Zona [EF]\b/i.test(titulo))instancia='INTERZONAS';
   return {instancia,titulo,a:p.local,b:p.visitante,resultado:String(r?.estado||'').trim()==='CONFIRMADO'?{setsLocal:r.sets?.[0],setsVisitante:r.sets?.[1]}:null};
  });
- const puestos=ncAsistentePuestosFinales(partidos,nombres.size);
+ const config=cfConfig();
+ const puestos=config.modo==='zonas'?new Map():ncAsistentePuestosFinales(partidos,nombres.size);
+ const lista=[...nombres], z=cfCalcularZonas(filas,lista,config);
+ let aviso='';
+ if(config.modo!=='cruces'){
+ const libres=lista.filter(n=>![...puestos.values()].includes(n)).map(n=>z.stats.get(n));
+ const huecos=lista.map((_,i)=>i+1).filter(i=>!puestos.has(i));
+ if(!z.zonas||libres.some(x=>!x.PJ||x.pend))aviso='Faltan zonas o resultados completos: los puestos restantes requieren revisión manual.';
+ else {libres.sort(z.cmp);libres.forEach((x,i)=>{if([libres[i-1],libres[i+1]].every(y=>!y||z.cmp(x,y)!==0))puestos.set(huecos[i],x.nombre);else aviso='Hay empates sin resolver: definí esos puestos manualmente.';});}
+ }
+
  const opciones=competencias.map(k=>`<option value="${esc(k)}" ${k===ncFinalCompetencia?'selected':''}>${esc(k.replace('|',' · '))}</option>`).join('');
  const controles=`<div class="toolbar"><label class="field">Categoría y género<select id="nc-final-competencia" ${opciones?'':'disabled'}>${opciones||'<option>Sin categorías</option>'}</select></label><button type="button" id="nc-final-actualizar" class="secondary">Actualizar resultados</button><span class="status" id="r12Estado" role="status"></span></div>`;
- const tabla=Array.from({length:nombres.size},(_,i)=>`<tr><td>${i+1}.º</td><td>${puestos.has(i+1)?esc(puestos.get(i+1)):'<span class="muted">Por definir</span>'}</td></tr>`).join('');
- return panel('Clasificación final',controles+(tabla?`<div class="tablewrap"><table><thead><tr><th scope="col">Puesto</th><th scope="col">Equipo</th></tr></thead><tbody>${tabla}</tbody></table></div>`:'<p class="muted">Todavía no hay equipos en esta categoría.</p>'));
+ const r=cfCache.get(cfKey()),calculo=Array.from({length:nombres.size},(_,i)=>puestos.get(i+1)||'');
+ if(r?.edicion&&!r.borrador)r.borrador=[...calculo];
+ const vista=r?.edicion?r.borrador:r?.puestos?.length?r.puestos:calculo;
+ if(r){r.vista=vista;r.calculo=calculo;}
+ const botones=!r?'Consultando clasificación oficial…':r.error?esc(r.error):r.edicion?`<button id="cf-guardar" class="primary" ${vista.length!==lista.length||vista.some(x=>!lista.includes(x))||new Set(vista).size!==lista.length?'disabled':''}>Confirmar clasificación</button><button id="cf-cancelar" class="secondary">Cancelar</button>`:`<button id="cf-editar" class="primary">Editar puestos</button><button id="cf-restaurar" class="secondary">Restaurar cálculo</button>`;
+ const tabla=vista.map((n,i)=>`<tr><td>${i+1}.º</td><td>${r?.edicion?`<select data-cf-puesto="${i}"><option value="">Por definir</option>${lista.map(x=>`<option value="${esc(x)}" ${x===n?'selected':''}>${esc(x)}</option>`).join('')}</select>`:n?esc(n):'<span class="muted">Por definir</span>'}</td></tr>`).join('');
+ const select=(id,values,current)=>`<select id="${id}" ${!r||r.error?'disabled':''}>${values.map(([v,t])=>`<option value="${v}" ${v===current?'selected':''}>${t}</option>`).join('')}</select>`;
+ const reglas=`<div class="toolbar"><label class="field">Modalidad${select('cf-modo',[['cruces','Solo cruces'],['zonas','Solo zonas'],['combinada','Cruces + zonas']],config.modo)}</label><label class="field">Orden entre zonas${select('cf-criterio',[['coef','Coeficiente (PTS/PJ)'],['puntos','Puntos totales']],config.criterio)}</label></div><p class="muted">Desempates: victorias, diferencia de sets y diferencia de tantos (por partido si se usa coeficiente). Los empates persistentes quedan por definir. Revisá el cálculo antes de confirmar.</p>${aviso?`<p class="notice">${esc(aviso)}</p>`:''}`;
+ return panel('Clasificación final',controles+reglas+`<div class="toolbar"><span class="muted">${r?.edicion?'Edición manual':r?.puestos?.length?'Clasificación oficial confirmada':'Clasificación calculada'}</span>${botones}</div>`+(tabla?`<div class="tablewrap"><table><thead><tr><th>Puesto</th><th>Equipo</th></tr></thead><tbody>${tabla}</tbody></table></div>`:'<p class="muted">Todavía no hay equipos en esta categoría.</p>'));
+
 }
 
 function c01EstadoPartido(id){
