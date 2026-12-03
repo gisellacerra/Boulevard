@@ -573,8 +573,10 @@ let ncDatosEnCurso=false,ncUltimoRespaldo=0,ncDatosPendientes=false;
 const ncBloques=Object.create(null),ncVersiones=Object.create(null);
 const ncBloquePagina=()=>({alojamiento:'alojamientos',bufet:'bufet',arbitros:'arbitros'}[page]||null);
 let ncErrorBloque='';
+let ncClasificacionOficial=[];
 function ncAplicarDatos(d){
  if(!d||!d.ok||!Array.isArray(d.equipos)||!Array.isArray(d.partidos))throw Error('Datos públicos inválidos');
+ ncClasificacionOficial=Array.isArray(d.clasificacionFinal)?d.clasificacionFinal:[];
  teams=(d.equipos||[]).map(t=>({name:t.nombre,cat:ncNormalCat(t.categoria),genero:t.genero||'',city:t.ciudad||t.provincia||'',zona:t.zona||'',escudo:t.escudo||''}));
  matches=(d.partidos||[]).map(p=>({a:p.local,b:p.visitante,cat:ncNormalCat(p.categoria),court:p.cancha||'—',time:p.hora||'—',fecha:p.fecha||'',status:p.resultado?'Finalizado':'Programado',score:p.resultado?`${p.resultado.setsLocal} – ${p.resultado.setsVisitante}`:'–',zona:p.zona||'',ronda:p.ronda||'',genero:p.genero||'',instancia:p.instancia||'',titulo:p.titulo||'',c01Id:p.c01Id||'',resultado:p.resultado||null,escudoLocal:p.escudoLocal||p.logoLocal||'',escudoVisitante:p.escudoVisitante||p.logoVisitante||''}));
  // En la planilla actual los cruces también se confirman en FIXTURE con zona 'Semifinales' / 'Final y 3°'.
@@ -657,8 +659,8 @@ async function ncDatosCargar(silencioso=false){
   if(!ncBloques.deportivo||Date.now()-ncUltimoDeportivoAPI>=30000||!silencioso){
    const datos=await ncConsultarRespaldo();
    if(datos?.ok!==true||!Array.isArray(datos.partidos)||!Array.isArray(datos.equipos))throw Error('Datos deportivos inválidos');
-   const {equipos,partidos,cruces,sede,notificaciones}=datos;
-   ncBloques.deportivo={ok:true,partidos,cruces,sede,notificaciones};
+   const {equipos,partidos,cruces,sede,notificaciones,clasificacionFinal}=datos;
+   ncBloques.deportivo={ok:true,partidos,cruces,sede,notificaciones,clasificacionFinal};
    ncBloques.equipos={equipos};
    ncUltimoDeportivoAPI=Date.now();cambio=true;
    // Mostrar el fixture sin esperar los servicios de otras pantallas.
@@ -1288,13 +1290,16 @@ function ncTablaClasificacionFinal(){
    const cruces=partidos.filter(m=>normalizar(m.genero)===clave||(!normalizar(m.genero)&&generos.size===1));
    const cantidad=new Set(roster.map(t=>t.name)).size;
    if(!cantidad)return '';
-   const puestos=ncCalcularPuestosFinales(cruces,cantidad);
+   const oficial=ncClasificacionOficial.find(x=>ncNormalCat(x.categoria)===cat&&normalizar(x.genero)===clave);
+   const nombresOficiales=oficial?.puestos;
+   const valido=Array.isArray(nombresOficiales)&&nombresOficiales.length===cantidad&&new Set(nombresOficiales).size===cantidad&&nombresOficiales.every(n=>roster.some(t=>t.name===n));
+   const puestos=valido?new Map(nombresOficiales.map((n,i)=>[i+1,n])):ncCalcularPuestosFinales(cruces,cantidad);
    const filas=Array.from({length:cantidad},(_,i)=>{
     const nombre=puestos.get(i+1);
     const equipo=roster.find(t=>t.name===nombre);
     return `<tr><td>${i+1}.º ${nombre&&i<3?`<span class="nc-clasificacion-copa nc-clasificacion-copa-${i+1}">${ncCopaClasificacion}</span>`: ''}</td><td>${nombre?`<span class="nc-clasificacion-equipo"><span>${escudo(equipo?.escudo)}</span><span>${safe(nombre)}</span></span>`:'<span class="muted">Por definir</span>'}</td></tr>`;
    }).join('');
-   return `<section class="nc-positions-group" style="--pos-cat-color:${ncCategoryColor(cat)}"><div class="nc-positions-heading">${safe([cat,genero].filter(Boolean).join(' · '))}</div><table class="nc-clasificacion-tabla"><thead><tr><th scope="col">Puesto</th><th scope="col">Equipo</th></tr></thead><tbody>${filas}</tbody></table></section>`;
+   return `<section class="nc-positions-group" style="--pos-cat-color:${ncCategoryColor(cat)}"><div class="nc-positions-heading">${safe([cat,genero].filter(Boolean).join(' · '))}${valido?' · Oficial':''}</div><table class="nc-clasificacion-tabla"><thead><tr><th scope="col">Puesto</th><th scope="col">Equipo</th></tr></thead><tbody>${filas}</tbody></table></section>`;
   });
  }).join('');
  return tablas||`<div class="empty">${ncEmptyData('Todavía no hay equipos para mostrar la clasificación final.')}</div>`;
