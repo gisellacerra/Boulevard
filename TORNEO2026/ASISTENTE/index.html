@@ -4353,13 +4353,14 @@ function ayudaContenido(){
 }
 function consultarNotificaciones(){if(!window.google?.script?.run)return;google.script.run.withSuccessHandler(rows=>{notices=rows;saveDraft();if(active==='avisos')render()}).withFailureHandler(err=>dialogoEquipo('Error de notificaciones',String(err.message||err))).adminListarNotificaciones()}
 /* COKI_FIXTURE_MODAL_RESULTADOS_V4 — borrador aislado, sincronización y confirmación */
+let ncCokiRecuperadoOficial=false;
 let ncCokiRevision=0,ncCokiCargando=false,ncCokiGuardando=false,ncCokiPendiente=false,ncCokiInicializado='',ncCokiUltimoError='';
 const ncCokiClave=()=>String(settings.anio)+'|'+String(settings.edicion);
 const ncCokiIdent=()=>({anio:Number(settings.anio),edicion:String(settings.edicion||'').trim()});
 const ncCokiMin=h=>{const m=String(h||'').match(/^(\d{1,2}):(\d{2})/);return m?Number(m[1])*60+Number(m[2]):NaN};
 const ncCokiHora=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
 function ncCokiParaF01(){const fechas=programaFechas().filter(Boolean);return fixture.map((p,i)=>({id:i+1,day:Math.max(1,fechas.indexOf(String(p.fecha).slice(0,10))+1),cat:'+'+String(p.categoria||'50').replace(/^\+/,''),a:String(p.local||p.equipoA||''),b:String(p.visitante||p.equipoB||''),start:ncCokiMin(p.hora),duration:Math.max(5,Number(settings.duracion)||50),interval:Math.max(0,Number(settings.intervalo)||0),court:Number(p.cancha),title:String(p.titulo||''),...(p.c01Id?{c01Id:p.c01Id}:{}),gender:String(p.genero||'Mixto'),zone1:String(p.zonaLocal||p.zona||''),zone2:String(p.zonaVisitante||p.zona||'')}));}
-function ncCokiDesdeF01(rows){const fechas=programaFechas().filter(Boolean);return rows.map(p=>({titulo:p.title||'',...(p.c01Id?{c01Id:p.c01Id}:{}),categoria:p.cat,genero:p.gender||'Mixto',local:p.a,visitante:p.b,fecha:fechas[Number(p.day)-1]||'',hora:ncCokiHora(Number(p.start)),cancha:Number(p.court),zonaLocal:p.zone1||'',zonaVisitante:p.zone2||'',zona:p.zone1===p.zone2?p.zone1:(p.zone1||'')+'-'+(p.zone2||''),ronda:1}));}
+function ncCokiDesdeF01(rows){const fechas=programaFechas().filter(Boolean);return rows.map(p=>({titulo:p.title||'',...(p.c01Id?{c01Id:p.c01Id}:{}),categoria:p.cat,genero:p.gender||'Mixto',local:p.a,visitante:p.b,fecha:p.fecha||fechas[Number(p.day)-1]||'',hora:ncCokiHora(Number(p.start)),cancha:Number(p.court),zonaLocal:p.zone1||'',zonaVisitante:p.zone2||'',zona:p.zone1===p.zone2?p.zone1:(p.zone1||'')+'-'+(p.zone2||''),ronda:p.ronda||1}));}
 function ncCokiGuardarRemoto(){
  ncCokiPendiente=true;
  if(ncCokiCargando||ncCokiGuardando)return;
@@ -4376,7 +4377,7 @@ function ncCokiGuardarRemoto(){
  google.script.run.withSuccessHandler(r=>{
   if(!r||!Number.isFinite(Number(r.revision))){ncCokiGuardando=false;ncCokiPendiente=false;ncCokiUltimoError='El servidor no confirmó una revisión válida';avisoIntegrado(ncCokiUltimoError);return;}
   if(r.ok!==true||Number(r.cantidad)!==payload.partidos.length){ncCokiGuardando=false;ncCokiUltimoError='El servidor no verificó todos los partidos del borrador';avisoIntegrado(ncCokiUltimoError);return;}
-  ncCokiRevision=Number(r.revision);ncCokiGuardando=false;ncCokiUltimoError='';
+  ncCokiRevision=Number(r.revision);ncCokiRecuperadoOficial=false;ncCokiGuardando=false;ncCokiUltimoError='';
   c01FixtureLeido=null;
   if(ncCokiPendiente)ncCokiGuardarRemoto();
  }).withFailureHandler(e=>{ncCokiGuardando=false;ncCokiUltimoError=String(e.message||e);ncCokiPendiente=false;avisoIntegrado('No se pudo guardar el borrador: '+ncCokiUltimoError);}).adminF01Guardar(payload);
@@ -4393,6 +4394,7 @@ function ncCokiCargarInicial(forzar=false){
   if(key!==ncCokiClave())return;
   if(!r||!Array.isArray(r.partidos)){ncCokiUltimoError='La consulta del borrador no devolvió una lista válida';avisoIntegrado(ncCokiUltimoError);return;}
   ncCokiRevision=Number(r.revision)||0;
+  ncCokiRecuperadoOficial=!!r.recuperadoOficial;
   if(r.partidos.length||ncCokiRevision>0){
    if(ncCokiPendiente||ncCokiGuardando){ncCokiUltimoError='Hay cambios locales pendientes: se conserva la edición actual';render();return;}
    ncCokiAplicarGuardado(ncCokiDesdeF01(r.partidos));
@@ -4402,7 +4404,7 @@ function ncCokiCargarInicial(forzar=false){
    avisoIntegrado(ncCokiUltimoError);
   }
   ncCokiInicializado=key;render();
- }).withFailureHandler(e=>{ncCokiCargando=false;ncCokiUltimoError='No se pudo recuperar el borrador: '+String(e.message||e);avisoIntegrado(ncCokiUltimoError);}).adminF01Consultar(ncCokiIdent());
+ }).withFailureHandler(e=>{ncCokiCargando=false;ncCokiUltimoError='No se pudo recuperar el borrador: '+String(e.message||e);avisoIntegrado(ncCokiUltimoError);}).adminF01Consultar({...ncCokiIdent(),recuperarOficial:true,duration:Math.max(5,Number(settings.duracion)||50),interval:Math.max(0,Number(settings.intervalo)||0)});
  if(!zonasRemotas)consultarZonas();
  fx3CargarDisponibilidad().then(()=>{if(active==='fixture')render()}).catch(e=>console.warn('Horarios no disponibles',e));
 }
@@ -4451,14 +4453,14 @@ async function ncCokiGestionarBorrador(vaciar){
    error(Error('La respuesta no contiene una revisión válida.'));return;
   }
   const revision=Number(r.revision);
-  if(!vaciar){aplicar(revision,r.partidos);return;}
+  if(!vaciar){ncCokiRecuperadoOficial=!!r.recuperadoOficial;aplicar(revision,r.partidos);return;}
   google.script.run.withSuccessHandler(guardado=>{
    if(guardado?.ok!==true||Number(guardado.cantidad)!==0||Number(guardado.revision)!==revision+1){
     error(Error('El servidor no confirmó el borrador vacío.'));return;
    }
-   aplicar(Number(guardado.revision),[]);
+   ncCokiRecuperadoOficial=false;aplicar(Number(guardado.revision),[]);
   }).withFailureHandler(error).adminF01Guardar({...identidad,revision,partidos:[]});
- }).withFailureHandler(error).adminF01Consultar(identidad);
+ }).withFailureHandler(error).adminF01Consultar({...identidad,recuperarOficial:!vaciar,duration:Math.max(5,Number(settings.duracion)||50),interval:Math.max(0,Number(settings.intervalo)||0)});
 }
 function ncCokiConfirmar(){
  if(ncCokiCargando||ncCokiGuardando||ncCokiPendiente){
@@ -4466,7 +4468,7 @@ function ncCokiConfirmar(){
  }
  if(ncCokiUltimoError){avisoIntegrado('No se puede confirmar: '+ncCokiUltimoError);return;}
  if(!fixture.length){avisoIntegrado('No hay partidos en el borrador.');return;}
- if(!ncCokiRevision){avisoIntegrado('Primero guardá los partidos y esperá la sincronización.');return;}
+ if(!ncCokiRevision||ncCokiRecuperadoOficial){ncCokiGuardarRemoto();avisoIntegrado('Se solicitó guardar el borrador recuperado. Esperá la sincronización antes de confirmar.');return;}
  if(!window.google?.script?.run){avisoIntegrado('No hay conexión con el servicio de datos.');return;}
  // Normalizar únicamente para verificar: Sheets puede devolver 9:00 en vez de 09:00.
  const ncVerificarHora=v=>{const m=String(v??'').trim().match(/^(\d{1,2}):(\d{1,2})(?::\d{1,2})?$/);return m?m[1].padStart(2,'0')+':'+m[2].padStart(2,'0'):String(v??'').trim();};
