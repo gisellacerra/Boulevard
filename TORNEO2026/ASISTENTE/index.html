@@ -4420,12 +4420,13 @@ function ncCokiAplicarGuardado(partidos){
  saveDraft();
 }
 async function ncCokiGestionarBorrador(vaciar){
- if(ncCokiCargando||ncCokiGuardando||ncCokiPendiente)return;
+ if(ncCokiCargando||ncCokiGuardando)return;
+ if(!vaciar)ncCokiPendiente=false;
  if(!window.google?.script?.run){avisoIntegrado('Sin conexión con Apps Script.');return;}
  const clave=ncCokiClave(), identidad=ncCokiIdent();
  const mensaje=vaciar
   ? 'Se vaciará el borrador de esta edición en Sheets y en este navegador. Los partidos confirmados, resultados, zonas y cruces de C01 se conservan.'
-  : 'Se recuperará el último borrador guardado en Sheets. Se descartarán los cambios locales que no se hayan guardado.';
+  : 'Se recuperará el fixture oficial confirmado si existe. Se descartarán los cambios locales que no se hayan guardado.';
  if(!await dialogoEquipo(vaciar?'Empezar de cero':'Recargar borrador',mensaje,true))return;
  if(clave!==ncCokiClave()||ncCokiCargando||ncCokiGuardando||ncCokiPendiente)return;
  ncCokiGuardando=true;
@@ -4445,7 +4446,7 @@ async function ncCokiGestionarBorrador(vaciar){
   if(vaciar)c01PorProgramar=null;
   ncCokiAplicarGuardado(ncCokiDesdeF01(partidos));
   render();
-  avisoIntegrado(vaciar?'Borrador vacío. Ya podés empezar de cero.':'Borrador recuperado desde Sheets.');
+  avisoIntegrado(vaciar?'Borrador vacío. Ya podés empezar de cero.':'Fixture recuperado desde Sheets: '+partidos.length+' partidos.');
  };
  google.script.run.withSuccessHandler(r=>{
   if(clave!==ncCokiClave()){ncCokiGuardando=false;return;}
@@ -5500,7 +5501,7 @@ else if(active==='zonas'){
  activarTableroManual();const refresh=$('#refreshZonas');if(refresh)refresh.onclick=consultarZonas;
 } else if(active==='fixture'){
   const hayFixture=fixture.length>0;
- view.innerHTML=`<section class="nc-ux-partidos"><div class="nc-ux-partidos-encabezado"><div><p>Seleccioná un bloque horario y registrá los equipos desde la barra derecha. Los cruces los decide el administrador consultando las posiciones. No se generan partidos automáticamente.</p></div></div><p class="muted">Las fechas y los horarios de cada cancha se administran exclusivamente en Configuración → Horarios por cancha.</p><div class="toolbar"><button type="button" class="secondary" id="nc-coki-recargar" ${ncCokiGuardando||ncCokiCargando?'disabled':''}>Recargar borrador</button><button type="button" class="secondary" id="nc-coki-vaciar" ${ncCokiGuardando||ncCokiCargando?'disabled':''}>Vaciar borrador</button></div><div class="nc-ef-distribucion">${ncVistaJornadasFixture()}${ncEditorFixturePanel()}</div></section>`;
+ view.innerHTML=`<section class="nc-ux-partidos"><div class="nc-ux-partidos-encabezado"><div><p>Seleccioná un bloque horario y registrá los equipos desde la barra derecha. Los cruces los decide el administrador consultando las posiciones. No se generan partidos automáticamente.</p></div></div><p class="muted">Las fechas y los horarios de cada cancha se administran exclusivamente en Configuración → Horarios por cancha.</p><div class="toolbar"><button type="button" class="secondary" id="nc-coki-recargar" ${ncCokiGuardando||ncCokiCargando?'disabled':''}>Recuperar fixture oficial</button><button type="button" class="secondary" id="nc-coki-vaciar" ${ncCokiGuardando||ncCokiCargando?'disabled':''}>Vaciar borrador</button></div><div class="nc-ef-distribucion">${ncVistaJornadasFixture()}${ncEditorFixturePanel()}</div></section>`;
  ncEnlazarJornadasFixture();
  document.getElementById('nc-confirmar-manual')?.addEventListener('click',ncCokiConfirmar);
  document.getElementById('nc-coki-recargar')?.addEventListener('click',()=>ncCokiGestionarBorrador(false));
